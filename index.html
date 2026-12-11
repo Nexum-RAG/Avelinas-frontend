@@ -441,6 +441,7 @@
         <div class="bw-title">Elegí una fecha</div>
         <div class="cal-nav"><button onclick="chMonth(-1)">‹</button><span id="calTitle"></span><button onclick="chMonth(1)">›</button></div>
         <div class="cal-grid" id="calGrid"></div>
+        <div id="calAviso" style="text-align:center;font-size:.8rem;color:var(--ink-soft);min-height:1.2em;margin-top:6px;"></div>
         <div class="bw-nav"><button class="bw-back" onclick="goStep(2)">← Atrás</button><button class="bw-next" onclick="goStep(4)">Siguiente →</button></div>
       </div>
       <!-- Paso 4: Horario -->
@@ -901,6 +902,40 @@
       diasBloqueadosCargados=true;
     }catch(e){/* si falla, el calendario sigue funcionando sin marcar días bloqueados */}
   }
+  // Días con al menos un horario libre para el servicio y la profesional elegidos
+  // (o cualquiera de las que lo hacen, "sin preferencia"). El calendario solo deja
+  // tocar esos días. DIAS_LIBRES: undefined = cargando, null = no se pudo saber
+  // (el calendario funciona como antes), Set = los días con lugar.
+  let DIAS_LIBRES=null;
+  let diasLibresClave=null;
+  async function cargarDiasLibres(){
+    const clave=[bk.servicioId,bk.profesionalId,bk.duracion||60].join('|');
+    if(clave===diasLibresClave&&DIAS_LIBRES) return;
+    diasLibresClave=clave;
+    DIAS_LIBRES=undefined;
+    renderCal();
+    const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const desde=iso(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1)), hasta=iso(maxFecha);
+    let resultado=null;
+    try{
+      let profIds;
+      if(bk.profesionalId) profIds=[bk.profesionalId];
+      else{
+        const rp=await fetch(`${API}/api/profesionales?servicio_id=${bk.servicioId}`);
+        if(!rp.ok) throw new Error('profesionales');
+        profIds=(await rp.json()).map(p=>p.id);
+      }
+      const listas=await Promise.all(profIds.map(async pid=>{
+        const r=await fetch(`${API}/api/disponibilidad/dias-libres?desde=${desde}&hasta=${hasta}&profesional_id=${pid}&duracion_min=${bk.duracion||60}`);
+        if(!r.ok) throw new Error('dias-libres');
+        return (await r.json()).dias_libres||[];
+      }));
+      resultado=new Set(listas.flat());
+    }catch(e){ resultado=null; }
+    if(diasLibresClave!==clave) return;   // cambiaron de servicio o profesional mientras tanto
+    DIAS_LIBRES=resultado;
+    renderCal();
+  }
 
   document.addEventListener('DOMContentLoaded',()=>{cargarServicios();cargarProfesionales();});
 
@@ -945,7 +980,7 @@
     for(let i=1;i<=5;i++) document.getElementById('st'+i).classList.toggle('active',i===n);
     document.getElementById('p'+n).classList.add('active');
     if(n===2)renderProfesionales();
-    if(n===3)cargarDiasBloqueados().then(renderCal);
+    if(n===3)cargarDiasBloqueados().then(()=>{renderCal();return cargarDiasLibres();});
     if(n===4)renderTimes();
     if(n===5)renderConfirm();
   }
@@ -976,7 +1011,11 @@
       const td=new Date(cy,cm,d);
       const t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
       const iso=cy+'-'+String(cm+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-      if(td<t0||td>maxFecha||td.getDay()===0||DIAS_BLOQUEADOS.includes(iso)){el.classList.add('dis');}
+      const sinLugar=DIAS_LIBRES===undefined||(DIAS_LIBRES instanceof Set&&!DIAS_LIBRES.has(iso));
+      if(td<t0||td>maxFecha||td.getDay()===0||DIAS_BLOQUEADOS.includes(iso)||sinLugar){
+        el.classList.add('dis');
+        if(bk.date===`${d} de ${mn[cm]}`&&sinLugar&&DIAS_LIBRES!==undefined) bk.date=null;   // la fecha elegida antes ya no tiene lugar
+      }
       else{
         el.classList.add('avail');
         const ds=`${d} de ${mn[cm]}`;
@@ -989,6 +1028,9 @@
     for(let i=fd+dim;i<42;i++)frag.appendChild(blank());
     document.getElementById('calTitle').textContent=MN[cm]+' '+cy;
     g.replaceChildren(frag);
+    const aviso=document.getElementById('calAviso');
+    if(aviso) aviso.textContent=DIAS_LIBRES===undefined?'Buscando días disponibles…'
+      :(DIAS_LIBRES instanceof Set&&DIAS_LIBRES.size===0?`No hay horarios disponibles en los próximos ${MAX_DIAS_ADELANTE} días. Probá con otra profesional o "sin preferencia".`:'');
   }
 
   async function renderTimes(){
