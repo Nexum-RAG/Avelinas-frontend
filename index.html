@@ -1040,7 +1040,8 @@
     const parts=bk.date.split(' de ');
     const day=String(parts[0]).padStart(2,'0');
     const mes=String(meses[parts[1]]).padStart(2,'0');
-    const year=new Date().getFullYear();
+    // bk.date no trae el año ("5 de enero"): se reserva hasta 40 días adelante, así que un mes anterior al actual es del año que viene.
+    const hoy=new Date(), year=hoy.getFullYear()+(meses[parts[1]]<hoy.getMonth()+1?1:0);
     const fechaISO=`${year}-${mes}-${day}`;
     let disponibles=[];
     let profIds=[];
