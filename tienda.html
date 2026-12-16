@@ -114,6 +114,18 @@
     @media(max-width:600px){.t-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
     @media(max-width:339px){.t-grid{grid-template-columns:1fr;}}
 
+    /* PÁGINAS del catálogo */
+    .t-pags{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin-top:34px;}
+    .t-pags[hidden]{display:none;}
+    .t-pag{min-width:42px;height:42px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-family:var(--sans);font-size:.86rem;font-weight:400;color:var(--ink);background:var(--white);border:1.5px solid var(--cream-mid);border-radius:50px;cursor:pointer;font-variant-numeric:tabular-nums;transition:border-color .2s,background .2s;}
+    .t-pag:hover{border-color:var(--olive-mid);}
+    .t-pag[aria-current]{background:var(--olive);border-color:var(--olive);color:var(--white);font-weight:500;}
+    .t-pag:disabled{opacity:.4;cursor:default;border-color:var(--cream-mid);}
+    .t-pag:focus-visible{outline:2px solid var(--olive);outline-offset:2px;}
+    .t-pag svg{width:14px;height:14px;flex:none;}
+    .t-pag-sep{min-width:14px;text-align:center;color:var(--ink-soft);}
+    @media(max-width:600px){.t-pags{gap:3px;margin-top:26px;}.t-pag{min-width:36px;height:44px;padding:0 4px;border-radius:12px;}.t-pag-sep{min-width:12px;}.t-pag-tx{display:none;}}
+
     /* TARJETA (compacta) */
     /* Las tarjetas se despegan del fondo: borde un poco más marcado y sombra suave en dos capas. */
     .prod-card{background:#fff;border:1px solid #d6c9ae;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0;box-shadow:0 1px 3px rgba(62,71,51,.10),0 8px 22px rgba(62,71,51,.10);transition:box-shadow .25s,transform .25s,border-color .25s;}
@@ -346,6 +358,7 @@
   <p class="t-aviso" id="fAviso" hidden>Estás viendo los primeros 300 productos. Si buscás otro, consultanos por WhatsApp.</p>
 
   <div class="t-grid" id="grilla"><div class="t-cargando">Cargando productos…</div></div>
+  <div class="t-pags" id="paginas" role="navigation" aria-label="Páginas del catálogo" hidden></div>
 </main>
 
 <div id="tToast" role="status" aria-live="polite"></div>
@@ -504,13 +517,44 @@
     actualizar();
   }
 
+  // El catálogo se muestra de a POR_PAGINA. Cambiar un filtro o la búsqueda vuelve a la página 1.
+  const POR_PAGINA=30;
+  let pagina=1;
+  const FLECHA=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="'+(d<0?'15 18 9 12 15 6':'9 18 15 12 9 6')+'"/></svg>';
+  // Hasta 5 páginas van todas; con más: primera, última, la actual y sus vecinas, con puntos suspensivos (0).
+  function numerosDePagina(act,tot){
+    if(tot<=5) return Array.from({length:tot},(_,i)=>i+1);
+    const c=act<=3?[1,2,3,4]:act>=tot-2?[tot-3,tot-2,tot-1,tot]:[act-1,act,act+1];
+    return [...(c[0]>1?[1]:[]),...(c[0]>2?[0]:[]),...c,...(c[c.length-1]<tot-1?[0]:[]),...(c[c.length-1]<tot?[tot]:[])];
+  }
+  function dibujarPaginas(tot){
+    const el=$('paginas');
+    el.hidden=tot<2;
+    el.innerHTML=tot<2?'':
+      '<button type="button" class="t-pag" data-pag="'+(pagina-1)+'" aria-label="Página anterior"'+(pagina===1?' disabled':'')+'>'+FLECHA(-1)+'<span class="t-pag-tx">Anterior</span></button>'+
+      numerosDePagina(pagina,tot).map(n=>n?'<button type="button" class="t-pag" data-pag="'+n+'" aria-label="Página '+n+'"'+(n===pagina?' aria-current="page"':'')+'>'+n+'</button>':'<span class="t-pag-sep" aria-hidden="true">…</span>').join('')+
+      '<button type="button" class="t-pag" data-pag="'+(pagina+1)+'" aria-label="Página siguiente"'+(pagina===tot?' disabled':'')+'><span class="t-pag-tx">Siguiente</span>'+FLECHA(1)+'</button>';
+  }
+  $('paginas').addEventListener('click',e=>{
+    const b=e.target.closest('.t-pag'); if(!b||b.disabled) return;
+    pagina=Number(b.dataset.pag); render();
+    // Se vuelve al principio de la grilla (debajo del menú fijo) y el foco queda en el número elegido.
+    const a=$('paginas').querySelector('[aria-current]'); if(a) a.focus({preventScroll:true});
+    const menu=document.querySelector('nav').getBoundingClientRect().height;
+    window.scrollTo({top:Math.max(0,$('fBarra').getBoundingClientRect().top+window.scrollY-menu-14),behavior:'instant'});
+  });
+
   function render(){
     const {q,marca}=consulta();
     const lista=deLaTipo().filter(p=>atrActual.every(a=>atrsDe(p).includes(a))&&coincide(p,q,marca));
-    $('fCuenta').textContent=lista.length+(lista.length===1?' producto':' productos');
-    $('grilla').innerHTML=lista.length?lista.map(tarjeta).join(''):estado('🔍','Sin resultados','No encontramos productos con esa búsqueda. Probá con otras palabras o limpiá los filtros.');
+    const tot=Math.max(1,Math.ceil(lista.length/POR_PAGINA));
+    pagina=Math.min(Math.max(1,pagina),tot);
+    const desde=(pagina-1)*POR_PAGINA, hoja=lista.slice(desde,desde+POR_PAGINA);
+    $('fCuenta').textContent=(tot>1?(desde+1)+'–'+(desde+hoja.length)+' de ':'')+lista.length+(lista.length===1?' producto':' productos');
+    dibujarPaginas(tot);
+    $('grilla').innerHTML=lista.length?hoja.map(tarjeta).join(''):estado('🔍','Sin resultados','No encontramos productos con esa búsqueda. Probá con otras palabras o limpiá los filtros.');
   }
-  function refrescar(){ actualizar(); render(); }
+  function refrescar(){ pagina=1; actualizar(); render(); }
 
   $('fChips').addEventListener('click',e=>{
     const b=e.target.closest('.t-chip'); if(!b) return;
