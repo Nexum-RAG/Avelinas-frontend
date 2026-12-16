@@ -538,10 +538,10 @@
   $('paginas').addEventListener('click',e=>{
     const b=e.target.closest('.t-pag'); if(!b||b.disabled) return;
     pagina=Number(b.dataset.pag); render();
-    // Se vuelve al principio de la grilla (debajo del menú fijo) y el foco queda en el número elegido.
+    // Se vuelve al buscador (debajo del menú fijo), con categorías y filtros a la vista, y el foco queda en el número elegido.
     const a=$('paginas').querySelector('[aria-current]'); if(a) a.focus({preventScroll:true});
     const menu=document.querySelector('nav').getBoundingClientRect().height;
-    window.scrollTo({top:Math.max(0,$('fBarra').getBoundingClientRect().top+window.scrollY-menu-14),behavior:'instant'});
+    window.scrollTo({top:Math.max(0,document.querySelector('.t-top').getBoundingClientRect().top+window.scrollY-menu-20),behavior:'instant'});
   });
 
   function render(){

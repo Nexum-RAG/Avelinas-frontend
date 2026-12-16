@@ -22,7 +22,8 @@ if (!exe) omitir('no encontré un Chromium (PLAYWRIGHT_CHROMIUM)');
 let ok = 0, fail = 0;
 const check = (c, m) => { if (c) { ok++; console.log('   ✓', m); } else { fail++; console.log('   ✗ FALLÓ:', m); } };
 // Cada 3 uno es de Rostro; el resto de Cabello.
-const productos = n => Array.from({ length: n }, (_, i) => ({ id: i + 1, nombre: 'Producto ' + String(i + 1).padStart(3, '0'), descripcion: 'x', categoria_tienda: i % 3 ? 'Cabello' : 'Rostro', laboratorio: i % 2 ? 'Lidherma' : 'Biobellus', precio_publico: 1000 + i, foto_url: null, destacado: false, disponible: true }));
+let MUCHAS = false;   // 14 categorías: los botones ocupan varias filas
+const productos = n => Array.from({ length: n }, (_, i) => ({ id: i + 1, nombre: 'Producto ' + String(i + 1).padStart(3, '0'), descripcion: 'x', categoria_tienda: MUCHAS ? 'Categoría larga ' + (i % 14) : i % 3 ? 'Cabello' : 'Rostro', laboratorio: i % 2 ? 'Lidherma' : 'Biobellus', precio_publico: 1000 + i, foto_url: null, destacado: false, disponible: true }));
 
 (async () => {
   const browser = await pw.chromium.launch({ executablePath: exe });
@@ -59,8 +60,8 @@ const productos = n => Array.from({ length: n }, (_, i) => ({ id: i + 1, nombre:
   check(await page.isDisabled('#paginas [aria-label="Página anterior"]') && await page.isEnabled('#paginas [aria-label="Página siguiente"]'), 'en la primera, "Anterior" está apagado');
   await ir(page, 2); v = await ver(page);
   check(v.n === 30 && v.primero === 31 && v.ultimo === 60 && v.act === '2', `página 2: del 31 al 60 (${v.primero} a ${v.ultimo})`);
-  const lugar = await page.evaluate(() => ({ card: document.querySelector('.prod-card').getBoundingClientRect(), barra: document.getElementById('fBarra').getBoundingClientRect().top, menu: document.querySelector('nav').getBoundingClientRect().bottom, alto: innerHeight }));
-  check(lugar.barra >= lugar.menu && lugar.card.top < lugar.alto / 2, `al cambiar de página se ve el principio, sin que lo tape el menú (menú ${Math.round(lugar.menu)}, filtros ${Math.round(lugar.barra)}, tarjeta ${Math.round(lugar.card.top)})`);
+  const lugar = await page.evaluate(() => ({ card: document.querySelector('.prod-card').getBoundingClientRect(), busca: document.getElementById('fBuscar').getBoundingClientRect().top, rot: document.getElementById('fCatRot').getBoundingClientRect().top, cat: document.getElementById('fChips').getBoundingClientRect().top, barra: document.getElementById('fBarra').getBoundingClientRect().top, menu: document.querySelector('nav').getBoundingClientRect().bottom, alto: innerHeight }));
+  check(lugar.busca >= lugar.menu && lugar.rot >= lugar.menu + 12 && lugar.busca < lugar.menu + 60 && lugar.cat > lugar.busca && lugar.barra > lugar.cat && lugar.card.top < lugar.alto * 0.6, `al cambiar de página se ven el buscador, las categorías y los primeros productos (menú ${Math.round(lugar.menu)}, buscador ${Math.round(lugar.busca)}, categorías ${Math.round(lugar.cat)}, filtros ${Math.round(lugar.barra)}, tarjeta ${Math.round(lugar.card.top)})`);
   await page.click('#paginas [aria-label="Página siguiente"]'); v = await ver(page);
   check(v.act === '3' && v.primero === 61, `"Siguiente" pasa a la 3 (${v.act})`);
   await ir(page, 4); v = await ver(page);
@@ -92,10 +93,18 @@ const productos = n => Array.from({ length: n }, (_, i) => ({ id: i + 1, nombre:
     await page.context().close();
   }
 
+  MUCHAS = true; page = await abrir(100); await ir(page, 2);
+  const m = await page.evaluate(() => ({ menu: document.querySelector('nav').getBoundingClientRect().bottom, rot: document.getElementById('fCatRot').getBoundingClientRect().top, busca: document.getElementById('fBuscar').getBoundingClientRect().top, card: document.querySelector('.prod-card').getBoundingClientRect().top }));
+  check(m.rot >= m.menu && m.busca >= m.menu && m.card < 800, `con muchas categorías tampoco se corta nada (menú ${Math.round(m.menu)}, rótulo ${Math.round(m.rot)}, buscador ${Math.round(m.busca)}, tarjeta ${Math.round(m.card)})`);
+  await page.context().close(); MUCHAS = false;
+
   console.log('\n4) Celular, 300 productos');
   page = await abrir(300, { width: 360, height: 740 }, true); v = await ver(page);
   check(v.pag === '1 2 3 4 … 10' && v.n === 30, `10 páginas resumidas (${v.pag})`);
   await page.tap('#paginas [aria-label="Página 4"]'); v = await ver(page);
+  const cel = await page.evaluate(() => ({ menu: document.querySelector('nav').getBoundingClientRect().bottom, busca: document.getElementById('fBuscar').getBoundingClientRect().top, card: document.querySelector('.prod-card').getBoundingClientRect().top }));
+  check(cel.busca >= cel.menu && cel.busca < cel.menu + 60 && cel.card < 740, `al cambiar de página se ven el buscador y los productos (menú ${Math.round(cel.menu)}, buscador ${Math.round(cel.busca)}, tarjeta ${Math.round(cel.card)})`);
+  if (process.env.CAPTURAS) await page.screenshot({ path: path.join(process.env.CAPTURAS, 'tienda_cel_arriba.png') });
   check(v.pag === '1 … 3 4 5 … 10' && v.primero === 91, `en la 4 muestra las vecinas (${v.pag})`);
   await page.tap('#paginas [aria-label="Página 10"]'); v = await ver(page);
   check(v.pag === '1 … 7 8 9 10' && v.ultimo === 300, `en la última (${v.pag})`);
